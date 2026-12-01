@@ -9,8 +9,43 @@ const LIT_TEXT_SHEET = 'Відповіді';
 const LIT_HEAD = ['Ключ', 'Оновлено', 'Клас', 'Учень', 'Пара', 'Урок', 'Бали, %', 'Станцій виконано', 'Деталі', 'Скарби', 'Загадки', 'Таємна кімната', 'Сесія'];
 const LIT_TEXT_HEAD = ['Ключ', 'Оновлено', 'Клас', 'Учень', 'Пара', 'Урок', 'Завдання', 'Рішення', 'Відповідь', 'Знаків'];
 
-function doGet() {
-  return ContentService.createTextOutput('Таблиця «5 lit» готова приймати результати.');
+/**
+ * Адмін-сторінка (vadym-kulyk.github.io/5literature/admin/) читає результати лише з правильним паролем.
+ * Пароль зберігається в «Властивостях скрипту» (⚙️ Налаштування проєкту → Властивості скрипту → ADMIN_KEY),
+ * а не в коді, тож у публічному репозиторії його не видно.
+ * Після 10 неправильних спроб вхід блокується на 10 хвилин.
+ */
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (!p.key) return ContentService.createTextOutput('Таблиця «5 lit» готова приймати результати.');
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('adminFails') || 0);
+  if (fails >= 10) return litJson_({ ok: false, error: 'locked' });
+  const want = String(PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '');
+  if (!want) return litJson_({ ok: false, error: 'no_key_set' });
+  if (String(p.key) !== want) {
+    cache.put('adminFails', String(fails + 1), 600);
+    return litJson_({ ok: false, error: 'bad_key' });
+  }
+  cache.remove('adminFails');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const read = (name, cols) => {
+    const sh = ss.getSheetByName(name);
+    if (!sh || sh.getLastRow() < 2) return [];
+    return sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues().filter((r) => r[0] !== '');
+  };
+  const results = read(LIT_SHEET, 13).map((r) => ({
+    key: r[0], at: r[1], cls: r[2], name: r[3], pair: r[4], lesson: r[5], score: r[6],
+    done: r[7], details: r[8], treasures: r[9], riddles: r[10], secret: r[11], sid: r[12]
+  }));
+  const texts = read(LIT_TEXT_SHEET, 10).map((r) => ({
+    key: r[0], at: r[1], cls: r[2], name: r[3], pair: r[4], lesson: r[5], task: r[6], choice: r[7], text: r[8]
+  }));
+  return litJson_({ ok: true, now: new Date(), results: results, texts: texts });
+}
+
+function litJson_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
 function doPost(e) {
