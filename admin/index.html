@@ -104,7 +104,9 @@ table.hm{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;fo
 /* student panel */
 .panel{position:fixed;inset:0;z-index:40;background:color-mix(in srgb,var(--night) 96%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);overflow:auto;animation:slide .3s both}
 @keyframes slide{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
-.panel .in{max-width:1000px;margin:0 auto;padding:16px 16px 60px;display:grid;gap:16px}
+.panel .in{max-width:1000px;margin:0 auto;padding:16px 16px 60px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.hero>*{min-width:0}.hero .tag{white-space:normal;word-break:break-word}
+#mergeSel{flex:1 1 200px;width:100%;min-width:0}
 .hero{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:20px;border-radius:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--violet) 35%,var(--page)),color-mix(in srgb,var(--lime) 18%,var(--page)));border:1px solid var(--line)}
 .hero .ava{width:72px;height:72px;font-size:32px;border-radius:20px}
 .hero h2{font-size:clamp(22px,5vw,32px)}
@@ -198,32 +200,62 @@ function parseDetails(txt){
   for(const l of lines){const m=l.match(/^(.*):\s*(\d+)\/(\d+)$/);if(m)out.tasks.push({t:m[1],p:+m[2],max:+m[3]});else if(!out.note)out.note=l;else out.note+=' · '+l}
   return out;
 }
+/* Одна дитина може підписатися по-різному: «STEFAAAA67», «Стефа», «Мірая67», «MIRAYAA67».
+   Ключ учня: кирилиця→латиниця, без цифр і знаків, без y/j, повтори літер стиснуті. */
+const TR={а:'a',б:'b',в:'v',г:'h',ґ:'g',д:'d',е:'e',є:'e',ж:'zh',з:'z',и:'y',і:'i',ї:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',ш:'sh',щ:'sh',ь:'',ю:'yu',я:'ya',ъ:'',ы:'y',э:'e',ё:'e'};
+function canon(n){
+  let s=String(n||'').toLowerCase().normalize('NFC').replace(/[ʼ'’`]/g,'');
+  s=[...s].map(c=>TR[c]!==undefined?TR[c]:c).join('');
+  s=s.replace(/[^a-z]/g,'').replace(/x/g,'ks').replace(/ph/g,'f').replace(/g/g,'h').replace(/[yj]/g,'').replace(/(.)\1+/g,'$1');
+  return s||String(n||'').trim().toLowerCase();
+}
+/* ручні обʼєднання з картки учня (зберігаються в цьому браузері) */
+let MERGE={};try{MERGE=JSON.parse(localStorage.getItem('mg-admin-merge')||'{}')||{}}catch(e){}
+const saveMerge=()=>{try{localStorage.setItem('mg-admin-merge',JSON.stringify(MERGE))}catch(e){}};
+function sid(cls,name){let k=String(cls)+'|'+canon(name);const seen=new Set();while(MERGE[k]&&!seen.has(k)){seen.add(k);k=MERGE[k]}return k}
+/* найохайніше написання: кирилиця, без цифр, без КАПСУ й без «яяяя» */
+function niceName(spell){
+  const clean=n=>{let s=String(n).replace(/[\d_.\-]+/g,' ').trim().replace(/(\p{L})\1{2,}/gu,'$1').replace(/(\p{L})\1+$/u,'$1');
+    if(s.length>1&&s===s.toUpperCase())s=s[0]+s.slice(1).toLowerCase();return s||String(n)};
+  const sc=n=>(/\d/.test(n)?1:0)+(/[a-z]/i.test(n)?3:0)+(/(\p{L})\1\1/iu.test(n)?1:0)+n.length/40;
+  return clean([...spell].sort((x,y)=>sc(x)-sc(y))[0]||'?');
+}
 function build(d){
   const map=new Map();
+  const get=(cls,name)=>{const k=sid(cls,name);if(!map.has(k))map.set(k,{id:k,cls:String(cls),spell:new Set(),pairs:new Map(),runs:[],texts:[]});const s=map.get(k);s.spell.add(String(name).trim());return s};
   for(const r of d.results){
     const base=String(r.key).split('#')[0];const [lid]=base.split('|');
     const retry=/-try\d+$/.test(lid);const lessonId=lid.replace(/-try\d+$/,'');
-    const sk=(String(r.cls)+'|'+String(r.name).trim().toLowerCase());
-    if(!map.has(sk))map.set(sk,{id:sk,cls:String(r.cls),name:String(r.name).trim(),pairs:new Set(),runs:[],texts:[]});
-    const s=map.get(sk);if(r.pair)s.pairs.add(String(r.pair));
+    const s=get(r.cls,r.name);
+    if(String(r.pair||'').trim())s.pairs.set(canon(r.pair),String(r.pair).trim());
     const det=parseDetails(r.details);
     s.runs.push({lessonId,retry,attempt:retry?+lid.match(/-try(\d+)$/)[1]:1,restart:String(r.key).includes('#')||String(r.details).startsWith('⚠'),
-      title:String(r.lesson),score:+r.score||0,at:r.at,done:String(r.done),tr:String(r.treasures||''),rd:String(r.riddles||''),secret:r.secret==='так',...det});
+      as:String(r.name).trim(),title:String(r.lesson),score:+r.score||0,at:r.at,done:String(r.done),tr:String(r.treasures||''),rd:String(r.riddles||''),secret:r.secret==='так',...det});
   }
-  for(const t of d.texts){const base=String(t.key).split('#')[0];const parts=base.split('|');const sk=String(t.cls)+'|'+String(t.name).trim().toLowerCase();
-    if(!map.has(sk))map.set(sk,{id:sk,cls:String(t.cls),name:String(t.name).trim(),pairs:new Set(),runs:[],texts:[]});
-    map.get(sk).texts.push({lessonId:parts[0],task:t.task,choice:t.choice,text:t.text,at:t.at,lesson:t.lesson})}
+  for(const t of d.texts){const parts=String(t.key).split('#')[0].split('|');const s=get(t.cls,t.name);
+    if(String(t.pair||'').trim())s.pairs.set(canon(t.pair),String(t.pair).trim());
+    s.texts.push({lessonId:parts[0],task:t.task,choice:t.choice,text:t.text,at:t.at,lesson:t.lesson,as:String(t.name).trim()})}
   STU=[...map.values()].map(s=>{
-    const main={};for(const r of s.runs){if(r.retry||r.restart)continue;main[r.lessonId]=r}
+    s.name=niceName(s.spell);
+    const mine=new Set([...s.spell].map(canon));
+    s.pairList=[...s.pairs].filter(([k])=>!mine.has(k)).map(([,v])=>v);
+    /* що зараховується: урок — найкращий результат з усіх підписів; моніторинг — найперша спроба */
+    const main={};
+    for(const r of s.runs){
+      if(r.retry)continue;const cur=main[r.lessonId];const mon=LMAP[r.lessonId]&&LMAP[r.lessonId].mon;
+      if(!cur)main[r.lessonId]=r;
+      else if(mon?(+new Date(r.at)<+new Date(cur.at)):(r.score>cur.score||(r.score===cur.score&&+new Date(r.at)>+new Date(cur.at))))main[r.lessonId]=r;
+    }
+    s.runs.forEach(r=>{r.counted=main[r.lessonId]===r;r.extraFirst=!!(LMAP[r.lessonId]&&LMAP[r.lessonId].mon&&!r.retry&&!r.counted)});
     const vals=Object.values(main).map(r=>r.score);
     s.main=main;s.avg=vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:0;s.count=vals.length;
-    s.full=vals.filter(v=>v>=100).length;s.flags=s.runs.filter(r=>r.restart).length;
+    s.full=vals.filter(v=>v>=100).length;s.flags=s.runs.filter(r=>r.extraFirst).length;
     s.trs=Object.values(main).reduce((a,r)=>a+(parseInt(r.tr)||0),0);
-    s.last=s.runs.reduce((a,r)=>Math.max(a,+new Date(r.at)||0),0);
+    s.last=s.runs.concat(s.texts).reduce((a,r)=>Math.max(a,+new Date(r.at)||0),0);
     return s});
 }
 function visible(){
-  let a=STU.filter(s=>(CLS==='all'||s.cls===CLS)&&(!Q||s.name.toLowerCase().includes(Q)));
+  let a=STU.filter(s=>(CLS==='all'||s.cls===CLS)&&(!Q||[...s.spell].some(n=>n.toLowerCase().includes(Q))||canon(s.name).includes(canon(Q))));
   a.sort(SORT==='avg'?(x,y)=>y.avg-x.avg:SORT==='low'?(x,y)=>x.avg-y.avg:SORT==='last'?(x,y)=>y.last-x.last:(x,y)=>x.name.localeCompare(y.name,'uk'));
   return a;
 }
@@ -327,24 +359,32 @@ function view(vs){
 function openStudent(id){
   const s=STU.find(x=>x.id===id);if(!s)return;
   const order=[...s.runs].sort((a,b)=>{const ia=LESSONS.findIndex(l=>l.id===a.lessonId),ib=LESSONS.findIndex(l=>l.id===b.lessonId);return (ia<0?99:ia)-(ib<0?99:ib)||a.attempt-b.attempt||(a.restart-b.restart)});
-  const pairs=[...s.pairs].filter(p=>p&&p.toLowerCase()!==s.name.toLowerCase());
+  const pairs=s.pairList;const others=STU.filter(x=>x.id!==s.id&&x.cls===s.cls).sort((a,b)=>a.name.localeCompare(b.name,'uk'));const mine=Object.keys(MERGE).filter(k=>k!==s.id&&sid(k.split('|')[0],k.split('|')[1])===s.id);
   $('#panel').innerHTML=`<div class="panel" role="dialog" aria-label="Картка учня"><div class="in">
     <div class="row" style="display:flex;gap:10px"><button class="btn btn--ghost btn--sm" id="close">← До списку</button><span class="sp" style="flex:1"></span><button class="btn btn--ghost btn--sm" onclick="window.print()">🖨 Друк</button></div>
     <div class="hero">${ava(s)}<div style="flex:1;min-width:200px"><div class="eyebrow">Картка учня</div><h2>${esc(s.name)}</h2>
-      <div class="facts"><span class="tag">${esc(s.cls)}</span><span class="tag">уроків: ${s.count}</span>${s.full?`<span class="tag" style="color:var(--gold)">🏆 100% × ${s.full}</span>`:''}${pairs.length?`<span class="tag">пара: ${esc(pairs.join(', '))}</span>`:''}<span class="tag">остання активність: ${s.last?fmt(s.last):'—'}</span></div></div>
+      <div class="facts"><span class="tag">${esc(s.cls)}</span><span class="tag">уроків: ${s.count}</span>${s.full?`<span class="tag" style="color:var(--gold)">🏆 100% × ${s.full}</span>`:''}${pairs.length?`<span class="tag">пара: ${esc(pairs.join(', '))}</span>`:''}<span class="tag">остання активність: ${s.last?fmt(s.last):'—'}</span></div>
+      ${s.spell.size>1?`<div class="facts"><span class="tag" style="color:var(--lime);white-space:normal">обʼєднано ${s.spell.size} написання: ${[...s.spell].map(esc).join(' · ')}</span></div>`:''}</div>
       <div style="text-align:center">${ring(s.avg,92,10)}<div class="muted" style="font-size:13px">середній · ≈${g12(s.avg)}/12</div></div></div>
-    ${s.flags?`<div class="alert">⚠ Учень починав моніторинг заново (очищений браузер або інший пристрій): ${s.flags} раз(и). Зараховується перша спроба.</div>`:''}
+    ${s.flags?`<div class="alert">⚠ Учень починав моніторинг заново (очищений браузер, інший пристрій або інший підпис): ${s.flags} раз(и). Зараховується найперша спроба.</div>`:''}
     ${order.map(r=>lessonCard(r,s)).join('')}
+    <div class="card" style="display:grid;gap:10px"><h3>🔗 Це та сама дитина?</h3>
+      <p class="muted" style="font-size:14px">Схожі підписи (STEFAAAA67 / Стефа, Мірая67 / MIRAYAA) обʼєднуються автоматично. Якщо дитина підписалася зовсім інакше — приєднайте той запис сюди. Обʼєднання зберігається в цьому браузері.</p>
+      <div class="bar"><select class="chip" id="mergeSel"><option value="">— вибрати учня —</option>${others.map(o=>`<option value="${esc(o.id)}">${esc(o.name)} (${[...o.spell].map(esc).join(', ')}) · ${Math.round(o.avg)}%</option>`).join('')}</select><button class="btn btn--sm" id="mergeGo">Приєднати</button></div>
+      ${mine.length?`<div class="bar">${mine.map(k=>`<button class="chip" data-unmerge="${esc(k)}">✕ відʼєднати «${esc([...s.spell].find(n=>canon(n)===k.split('|')[1])||k.split('|')[1])}»</button>`).join('')}</div>`:''}</div>
     ${s.texts.length?`<div class="card" style="display:grid;gap:10px"><h3>💬 Письмові відповіді</h3>${s.texts.map(t=>{const l=LMAP[t.lessonId]||{c:'#9d6bdb',short:t.lesson};return `<div class="an" style="--c:${l.c}"><div class="meta">${esc(l.short)} · ${esc(t.task)} · ${fmt(t.at)}</div>${t.choice?`<span class="ch">${esc(t.choice)}</span>`:''}<p>${esc(t.text)}</p></div>`}).join('')}</div>`:''}
   </div></div>`;
   document.body.style.overflow='hidden';
+  $('#mergeGo').onclick=()=>{const v=$('#mergeSel').value;if(!v)return;MERGE[v]=s.id;saveMerge();build(RAW);dash();openStudent(s.id)};
+  document.querySelectorAll('[data-unmerge]').forEach(b=>b.onclick=()=>{delete MERGE[b.dataset.unmerge];saveMerge();build(RAW);dash();openStudent(s.id)});
   const close=()=>{$('#panel').innerHTML='';document.body.style.overflow='';if(location.hash)history.replaceState(null,'',location.pathname)};
   $('#close').onclick=close;
   document.onkeydown=e=>{if(e.key==='Escape')close()};
 }
 function lessonCard(r,s){
   const l=LMAP[r.lessonId]||{c:'#9d6bdb',short:r.title};
-  const label=l.mon?(r.restart?'Моніторинг · ⚠ повторний початок':r.retry?`Моніторинг · спроба ${r.attempt} (не впливає на оцінку)`:'Моніторинг · перша спроба (зараховується)'):esc(r.title);
+  const multi=s.runs.filter(x=>x.lessonId===r.lessonId).length>1;const who=s.spell.size>1?` · підпис «${esc(r.as)}»`:'';
+  const label=(l.mon?(r.retry?`Моніторинг · спроба ${r.attempt} (не впливає на оцінку)`:r.counted?'Моніторинг · перша спроба (зараховується)':'Моніторинг · ⚠ повторний початок (не зараховується)'):esc(r.title)+(multi?(r.counted?' · ✅ зараховано (найкращий)':' · інша спроба'):''))+who;
   let body='';
   if(l.mon){
     body=`<div>${r.tasks.map((t,i)=>{const ok=t.p===t.max&&t.max>0;const m=t.t.match(/^(\d+)\.\s*(.*?)\s*→\s*«(.*)»\s*$/);const ans=m?m[3]:'';const q=QS[i];const what=q?q.q:(m?m[2]:t.t);const pend=/ще без відповіді/.test(t.t);
@@ -354,7 +394,7 @@ function lessonCard(r,s){
     body=`<div>${r.tasks.map(t=>{const p=t.max?t.p/t.max*100:0;return `<div class="trow"><span>${esc(t.t)}</span><span class="track"><i style="width:${Math.max(p,2)}%;background:${col(p)}"></i></span><span class="p" style="color:${col(p)}">${t.p}/${t.max}</span></div>`}).join('')}</div>
       <div class="badges">${r.tr?`<span class="bd">✨ скарби ${esc(r.tr)}</span>`:''}${r.rd?`<span class="bd">🧩 загадки ${esc(r.rd)}</span>`:''}${r.secret?'<span class="bd top">🔓 таємна кімната</span>':''}</div>`;
   }
-  return `<div class="card lesson" style="--c:${l.c}"><div class="lhead">${ring(r.score,58,7)}<div style="flex:1;min-width:180px"><h3>${label}</h3><div class="muted" style="font-size:13px">${esc(r.done)} · оновлено ${fmt(r.at)}${r.note?' · '+esc(r.note):''}</div></div><span class="grade" style="background:${col(r.score)}">≈ ${g12(r.score)}/12</span></div>${body}</div>`;
+  return `<div class="card lesson" style="--c:${l.c}${multi&&!r.counted?';opacity:.72':''}"><div class="lhead">${ring(r.score,58,7)}<div style="flex:1;min-width:180px"><h3>${label}</h3><div class="muted" style="font-size:13px">${esc(r.done)} · оновлено ${fmt(r.at)}${r.note?' · '+esc(r.note):''}</div></div><span class="grade" style="background:${col(r.score)}">≈ ${g12(r.score)}/12</span></div>${body}</div>`;
 }
 $('#refresh').onclick=()=>load();
 $('#logout').onclick=()=>{KEY='';try{sessionStorage.removeItem('mg-admin')}catch(e){}RAW=null;login()};
