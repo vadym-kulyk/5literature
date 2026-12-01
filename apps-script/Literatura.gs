@@ -29,6 +29,7 @@ function doGet(e) {
   }
   cache.remove('adminFails');
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (p.del) litDelete_(ss, p.del);
   const read = (name, cols) => {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) return [];
@@ -42,6 +43,41 @@ function doGet(e) {
     key: r[0], at: r[1], cls: r[2], name: r[3], pair: r[4], lesson: r[5], task: r[6], choice: r[7], text: r[8]
   }));
   return litJson_({ ok: true, now: new Date(), results: results, texts: texts });
+}
+
+/**
+ * Видалення учня з адмін-сторінки: рядки з переданими ключами переносяться на аркуш «Кошик»
+ * (звідти їх можна повернути вручну), а з «Результатів» і «Відповідей» прибираються.
+ */
+function litDelete_(ss, raw) {
+  let keys = [];
+  try { keys = JSON.parse(raw); } catch (err) { return; }
+  if (!Array.isArray(keys) || !keys.length) return;
+  const want = new Set(keys.slice(0, 200).map(String));
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    let bin = ss.getSheetByName('Кошик');
+    if (!bin) {
+      bin = ss.insertSheet('Кошик');
+      bin.getRange(1, 1, 1, 3).setValues([['Видалено', 'З аркуша', 'Рядок (як був)']]).setFontWeight('bold').setBackground('#ff7a5e');
+      bin.setFrozenRows(1);
+    }
+    [LIT_SHEET, LIT_TEXT_SHEET].forEach((name) => {
+      const sh = ss.getSheetByName(name);
+      if (!sh || sh.getLastRow() < 2) return;
+      const n = sh.getLastRow() - 1, w = sh.getLastColumn();
+      const vals = sh.getRange(2, 1, n, w).getValues();
+      for (let i = vals.length - 1; i >= 0; i--) {
+        if (want.has(String(vals[i][0]))) {
+          bin.appendRow([new Date(), name].concat(vals[i]));
+          sh.deleteRow(i + 2);
+        }
+      }
+    });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function litJson_(o) {

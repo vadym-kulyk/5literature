@@ -127,6 +127,10 @@ table.hm{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;fo
 .spin{width:40px;height:40px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--lime);animation:sp 1s linear infinite;margin:30px auto}
 @keyframes sp{to{transform:rotate(360deg)}}
 .hidden{display:none!important}
+.danger{border-color:color-mix(in srgb,var(--wrong) 60%,var(--line));color:#ffb3a3}
+.danger-fill{background:var(--wrong);color:#1e1b26}
+.toast{position:fixed;left:50%;bottom:24px;z-index:60;transform:translateX(-50%);background:var(--lime);color:#1e1b26;font-weight:800;padding:12px 18px;border-radius:14px;max-width:min(92vw,520px);text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:tin .3s both}
+@keyframes tin{from{opacity:0;bottom:4px}to{opacity:1;bottom:24px}}
 @media (max-width:560px){.trow{grid-template-columns:minmax(0,1fr) 70px 46px}.mrow{grid-template-columns:80px 1fr 36px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media print{.top,.bar,.tabs,.btn{display:none!important}body{background:#fff;color:#000}}
@@ -229,12 +233,12 @@ function build(d){
     const s=get(r.cls,r.name);
     if(String(r.pair||'').trim())s.pairs.set(canon(r.pair),String(r.pair).trim());
     const det=parseDetails(r.details);
-    s.runs.push({lessonId,retry,attempt:retry?+lid.match(/-try(\d+)$/)[1]:1,restart:String(r.key).includes('#')||String(r.details).startsWith('⚠'),
+    s.runs.push({key:String(r.key),lessonId,retry,attempt:retry?+lid.match(/-try(\d+)$/)[1]:1,restart:String(r.key).includes('#')||String(r.details).startsWith('⚠'),
       as:String(r.name).trim(),title:String(r.lesson),score:+r.score||0,at:r.at,done:String(r.done),tr:String(r.treasures||''),rd:String(r.riddles||''),secret:r.secret==='так',...det});
   }
   for(const t of d.texts){const parts=String(t.key).split('#')[0].split('|');const s=get(t.cls,t.name);
     if(String(t.pair||'').trim())s.pairs.set(canon(t.pair),String(t.pair).trim());
-    s.texts.push({lessonId:parts[0],task:t.task,choice:t.choice,text:t.text,at:t.at,lesson:t.lesson,as:String(t.name).trim()})}
+    s.texts.push({key:String(t.key),lessonId:parts[0],task:t.task,choice:t.choice,text:t.text,at:t.at,lesson:t.lesson,as:String(t.name).trim()})}
   STU=[...map.values()].map(s=>{
     s.name=niceName(s.spell);
     const mine=new Set([...s.spell].map(canon));
@@ -361,7 +365,9 @@ function openStudent(id){
   const order=[...s.runs].sort((a,b)=>{const ia=LESSONS.findIndex(l=>l.id===a.lessonId),ib=LESSONS.findIndex(l=>l.id===b.lessonId);return (ia<0?99:ia)-(ib<0?99:ib)||a.attempt-b.attempt||(a.restart-b.restart)});
   const pairs=s.pairList;const others=STU.filter(x=>x.id!==s.id&&x.cls===s.cls).sort((a,b)=>a.name.localeCompare(b.name,'uk'));const mine=Object.keys(MERGE).filter(k=>k!==s.id&&sid(k.split('|')[0],k.split('|')[1])===s.id);
   $('#panel').innerHTML=`<div class="panel" role="dialog" aria-label="Картка учня"><div class="in">
-    <div class="row" style="display:flex;gap:10px"><button class="btn btn--ghost btn--sm" id="close">← До списку</button><span class="sp" style="flex:1"></span><button class="btn btn--ghost btn--sm" onclick="window.print()">🖨 Друк</button></div>
+    <div class="row" style="display:flex;gap:10px"><button class="btn btn--ghost btn--sm" id="close">← До списку</button><span class="sp" style="flex:1"></span><button class="btn btn--ghost btn--sm" onclick="window.print()">🖨 Друк</button><button class="btn btn--ghost btn--sm danger" id="delAsk">🗑 Видалити</button></div>
+    <div class="alert hidden" id="delBox" style="display:grid;gap:10px"><div>Видалити учня <b>${esc(s.name)}</b> разом з усіма записами (${s.runs.length+s.texts.length}: результати й письмові відповіді${s.spell.size>1?`, усі підписи: ${[...s.spell].map(esc).join(', ')}`:''})? Записи перенесуться на аркуш «Кошик» у таблиці — звідти їх можна повернути вручну.</div>
+      <div class="bar"><button class="btn btn--sm danger-fill" id="delGo">Так, видалити</button><button class="btn btn--ghost btn--sm" id="delNo">Скасувати</button><span class="muted" id="delMsg" style="font-size:14px"></span></div></div>
     <div class="hero">${ava(s)}<div style="flex:1;min-width:200px"><div class="eyebrow">Картка учня</div><h2>${esc(s.name)}</h2>
       <div class="facts"><span class="tag">${esc(s.cls)}</span><span class="tag">уроків: ${s.count}</span>${s.full?`<span class="tag" style="color:var(--gold)">🏆 100% × ${s.full}</span>`:''}${pairs.length?`<span class="tag">пара: ${esc(pairs.join(', '))}</span>`:''}<span class="tag">остання активність: ${s.last?fmt(s.last):'—'}</span></div>
       ${s.spell.size>1?`<div class="facts"><span class="tag" style="color:var(--lime);white-space:normal">обʼєднано ${s.spell.size} написання: ${[...s.spell].map(esc).join(' · ')}</span></div>`:''}</div>
@@ -375,6 +381,9 @@ function openStudent(id){
     ${s.texts.length?`<div class="card" style="display:grid;gap:10px"><h3>💬 Письмові відповіді</h3>${s.texts.map(t=>{const l=LMAP[t.lessonId]||{c:'#9d6bdb',short:t.lesson};return `<div class="an" style="--c:${l.c}"><div class="meta">${esc(l.short)} · ${esc(t.task)} · ${fmt(t.at)}</div>${t.choice?`<span class="ch">${esc(t.choice)}</span>`:''}<p>${esc(t.text)}</p></div>`}).join('')}</div>`:''}
   </div></div>`;
   document.body.style.overflow='hidden';
+  $('#delAsk').onclick=()=>{$('#delBox').classList.remove('hidden');$('#delBox').scrollIntoView({behavior:'smooth',block:'center'})};
+  $('#delNo').onclick=()=>$('#delBox').classList.add('hidden');
+  $('#delGo').onclick=()=>delStudent(s,close);
   $('#mergeGo').onclick=()=>{const v=$('#mergeSel').value;if(!v)return;MERGE[v]=s.id;saveMerge();build(RAW);dash();openStudent(s.id)};
   document.querySelectorAll('[data-unmerge]').forEach(b=>b.onclick=()=>{delete MERGE[b.dataset.unmerge];saveMerge();build(RAW);dash();openStudent(s.id)});
   const close=()=>{$('#panel').innerHTML='';document.body.style.overflow='';if(location.hash)history.replaceState(null,'',location.pathname)};
@@ -396,6 +405,20 @@ function lessonCard(r,s){
   }
   return `<div class="card lesson" style="--c:${l.c}${multi&&!r.counted?';opacity:.72':''}"><div class="lhead">${ring(r.score,58,7)}<div style="flex:1;min-width:180px"><h3>${label}</h3><div class="muted" style="font-size:13px">${esc(r.done)} · оновлено ${fmt(r.at)}${r.note?' · '+esc(r.note):''}</div></div><span class="grade" style="background:${col(r.score)}">≈ ${g12(r.score)}/12</span></div>${body}</div>`;
 }
+async function delStudent(s,close){
+  const keys=[...new Set(s.runs.map(r=>r.key).concat(s.texts.map(t=>t.key)))];
+  const btn=$('#delGo');btn.disabled=true;$('#delMsg').textContent='Видаляю…';
+  try{
+    const r=await fetch(SHEET_URL+(SHEET_URL.includes('?')?'&':'?')+'key='+encodeURIComponent(KEY)+'&del='+encodeURIComponent(JSON.stringify(keys))+'&t='+Date.now());
+    const d=await r.json();
+    if(!d.ok){$('#delMsg').textContent='Не вийшло: '+(d.error||'помилка');btn.disabled=false;return}
+    const left=d.results.some(x=>keys.includes(String(x.key)))||d.texts.some(x=>keys.includes(String(x.key)));
+    if(left){$('#delMsg').textContent='Таблиця не видалила записи — оновіть код скрипту (Code.gs) і розгортання.';btn.disabled=false;return}
+    Object.keys(MERGE).forEach(k=>{if(MERGE[k]===s.id||k===s.id)delete MERGE[k]});saveMerge();
+    RAW=d;build(d);close();dash();toast('Учня «'+s.name+'» видалено. Записи — на аркуші «Кошик».');
+  }catch(e){$('#delMsg').textContent='Немає звʼязку з таблицею.';btn.disabled=false}
+}
+function toast(t){const el=document.createElement('div');el.className='toast';el.textContent=t;document.body.appendChild(el);setTimeout(()=>el.remove(),4000)}
 $('#refresh').onclick=()=>load();
 $('#logout').onclick=()=>{KEY='';try{sessionStorage.removeItem('mg-admin')}catch(e){}RAW=null;login()};
 KEY?load():login();
