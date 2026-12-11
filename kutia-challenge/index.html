@@ -241,6 +241,11 @@ label.f{display:grid;gap:6px;font-weight:700;font-size:15px}
 .game-over{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;background:rgba(18,16,26,.72);backdrop-filter:blur(2px)}
 .game-over.hidden{display:none}
 .game-legend{display:grid;gap:8px;font-size:14px}.game-legend .chip.sm{display:inline-block;padding:3px 9px;margin:2px;font-size:13px;min-height:0}
+.book-box{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:16px;border:1.5px dashed color-mix(in srgb,var(--violet) 60%,var(--line));background:color-mix(in srgb,var(--violet) 12%,var(--page));color:var(--ink);text-decoration:none;margin:4px 0}
+.book-box>span:first-child{font-size:26px}.book-box b{display:block}.book-box small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.book-box.open{border-style:solid;border-color:var(--lime);background:color-mix(in srgb,var(--lime) 12%,var(--page))}
+.book-row{display:flex;gap:8px;margin-top:8px}.book-row input{flex:1;min-width:0;background:var(--sky);border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;color:var(--ink);font:inherit}
+.book-err{color:#ffb3a3!important}
 </style>
 </head>
 <body>
@@ -474,7 +479,7 @@ function screenGate(){
     <div class="eyebrow">Галина Листвак, Ольга Ренн · оповідання</div>
     <h1 class="h1">Кутя-<span class="gold">челендж</span></h1>
     ${scene('gate','Перше Різдво Олесі не вдома — у дощовому Лондоні',true,tr('chat','left:6%;top:8%'))}
-    <p class="lead">Олеся живе в Лондоні, а її найкращі друзі — в Україні, Норвегії та Польщі. Як відчути Різдво, коли за вікном дощ, а рідні традиції — за тисячі кілометрів? Друзі вигадують <b>кутя-челендж</b>! Та чи знайде Олеся в Лондоні пшеницю й мак? Прочитай, виконуй завдання, зіграй у міні-гру й шукай заховані скарби.</p><p class="small">Повний текст оповідання — у збірці «Кутя-челендж та інші різдвяні оповідання» (Видавництво Старого Лева, 2024). Тут — переказ із короткими цитатами.</p>
+    <p class="lead">Олеся живе в Лондоні, а її найкращі друзі — в Україні, Норвегії та Польщі. Як відчути Різдво, коли за вікном дощ, а рідні традиції — за тисячі кілометрів? Друзі вигадують <b>кутя-челендж</b>! Та чи знайде Олеся в Лондоні пшеницю й мак? Прочитай, виконуй завдання, зіграй у міні-гру й шукай заховані скарби.</p>${bookBox()}
     <div class="card gold">
       <div class="kicker">Перед мандрівкою</div>
       <div class="f">Твій клас<div class="seg" id="clsSeg">${CLASSES.map(c=>`<button class="chip${S.cls===c?' on':''}" data-c="${c}">${c}</button>`).join('')}</div></div>
@@ -506,6 +511,7 @@ function screenPart(i){
   return `<section class="screen">
     <div class="kicker">Читання · частина ${i+1} з 4<span class="pts">+5 балів</span></div>
     <h2 class="h2">${P.title}</h2>
+    ${bookBox(PAGES[i])}
     ${scene(P.scene,P.cap,false,P.trs?tr(P.trs[0],P.trs[1]):'')}
     <article class="tale">${body}</article>
     
@@ -657,6 +663,27 @@ function wireGame(){
   document.addEventListener('keydown',kd);document.addEventListener('keyup',ku);
   $('#gStart').onclick=start;draw();window.__kutia=()=>st;
 }
+
+/* ---------- повний текст: посилання на Google Диск, зашифроване паролем класу ---------- */
+const BOOK={"s": "leABzjRGJvzyXrxWfnb9SQ==", "i": "MjVMeqp5FLLe3epp", "c": "+enGhgYTya6aYu9l/aWnJquACK94UDJxYvEnj2nkEYFiHGHQCgGVmBhDQJPXdk2mJyGdDzQdEu821abKecDVIUrVLhKtETD7G0cfYuigTm37kUVn6Uc="};
+const PAGES=['с. 5–8 збірки','с. 8–13 збірки','с. 13–16 збірки','с. 16–21 збірки'];
+let BOOK_URL='';try{BOOK_URL=sessionStorage.getItem('kutia-book')||''}catch(e){}
+function bookBox(pages){
+  if(BOOK_URL)return `<a class="book-box open" href="${BOOK_URL}" target="_blank" rel="noopener"><span>📖</span><span><b>Читати повний текст оповідання</b><small>${pages?pages+' · ':''}відкриється на Google Диску</small></span><span>→</span></a>`;
+  return `<form class="book-box" data-book><span>🔒</span><span style="flex:1;min-width:0"><b>Повний текст оповідання</b><small>Збірка «Кутя-челендж та інші різдвяні оповідання». Пароль скаже вчитель.</small>
+    <span class="book-row"><input type="password" name="pw" placeholder="Пароль класу" autocomplete="off" aria-label="Пароль класу"><button class="btn btn--sm">Відкрити</button></span><small class="book-err"></small></span></form>`;
+}
+async function bookOpen(pw){
+  const b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));const enc=new TextEncoder();
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b(BOOK.s),iterations:150000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(BOOK.i)},key,b(BOOK.c)));
+}
+document.addEventListener('submit',async e=>{const f=e.target.closest('[data-book]');if(!f)return;e.preventDefault();
+  const pw=f.pw.value.trim(),err=f.querySelector('.book-err');if(!pw)return;err.textContent='Перевіряю…';
+  try{BOOK_URL=await bookOpen(pw);try{sessionStorage.setItem('kutia-book',BOOK_URL)}catch(x){}
+    document.querySelectorAll('[data-book]').forEach(x=>{const d=document.createElement('div');d.innerHTML=bookBox(x.closest('.screen')&&S.cur&&/^p[1-4]$/.test(S.cur)?PAGES[+S.cur[1]-1]:'');x.replaceWith(d.firstElementChild)});
+  }catch(x){err.textContent='Неправильний пароль. Спитай у вчителя.';f.classList.add('shake');setTimeout(()=>f.classList.remove('shake'),500)}});
 /* ---------- render & wiring ---------- */
 const RENDER={gate:screenGate,p1:()=>screenPart(0),p2:()=>screenPart(1),p3:()=>screenPart(2),p4:()=>screenPart(3),quiz:screenQuiz,order:screenOrder,match:screenMatch,tf:screenTF,fill:screenFill,sort:screenSort,duo:screenDuo,council:screenCouncil,game:screenGame,final:screenFinal};
 function go(id,noScroll){
